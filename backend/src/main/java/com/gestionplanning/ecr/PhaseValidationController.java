@@ -38,6 +38,7 @@ public class PhaseValidationController {
     private final PhaseSoundAlertService phaseSoundAlertService;
     private final PhaseValidationRequestMapper validationMapper;
     private final EcrRequestMapper requestMapper;
+    private final PhaseLaunchMailService phaseLaunchMailService;
 
     public PhaseValidationController(EcrRequestRepository requestRepository,
                                      EcrActionRepository actionRepository,
@@ -47,7 +48,7 @@ public class PhaseValidationController {
                                      AuditLogService auditLogService,
                                      PhaseSoundAlertService phaseSoundAlertService,
                                      PhaseValidationRequestMapper validationMapper,
-                                     EcrRequestMapper requestMapper) {
+                                     EcrRequestMapper requestMapper, PhaseLaunchMailService phaseLaunchMailService) {
         this.requestRepository = requestRepository;
         this.actionRepository = actionRepository;
         this.validationRepository = validationRepository;
@@ -57,6 +58,7 @@ public class PhaseValidationController {
         this.phaseSoundAlertService = phaseSoundAlertService;
         this.validationMapper = validationMapper;
         this.requestMapper = requestMapper;
+        this.phaseLaunchMailService = phaseLaunchMailService;
     }
 
     @GetMapping
@@ -437,11 +439,14 @@ public class PhaseValidationController {
             request.setClosureRequestedBy(null);
             return requestRepository.save(request);
         }
+        EcrStage previousStage = request.getCurrentStage();
         request.setCurrentStage(nextStage);
         request.setClosureRequested(false);
         request.setClosureRequestedDate(null);
         request.setClosureRequestedBy(null);
-        return requestRepository.save(request);
+        EcrRequest saved = requestRepository.save(request);
+        phaseLaunchMailService.notifyPhaseLaunched(saved, previousStage);
+        return saved;
     }
 
     private String displayName(AppUser user) {

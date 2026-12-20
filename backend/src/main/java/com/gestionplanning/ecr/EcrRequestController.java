@@ -14,6 +14,7 @@ import com.gestionplanning.storage.CloudinaryStorageService.DownloadedAsset;
 import com.gestionplanning.storage.StoredAsset;
 import com.gestionplanning.user.AccountMailService;
 import com.gestionplanning.user.AppUser;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.MediaType;
@@ -49,6 +50,7 @@ public class EcrRequestController {
     private final AccountMailService accountMailService;
     private final FinishedProductReferenceRepository finishedProductRepository;
     private final EcrRequestMapper requestMapper;
+    private final PhaseLaunchMailService phaseLaunchMailService;
 
     @SuppressWarnings("java:S107")
     public EcrRequestController(EcrRequestRepository requestRepository, ChecklistItemRepository checklistItemRepository,
@@ -57,7 +59,7 @@ public class EcrRequestController {
                                 PhaseValidationRequestRepository validationRepository, AuditLogService auditLogService,
                                 AccountMailService accountMailService,
                                 FinishedProductReferenceRepository finishedProductRepository,
-                                EcrRequestMapper requestMapper) {
+                                EcrRequestMapper requestMapper, PhaseLaunchMailService phaseLaunchMailService) {
         this.requestRepository = requestRepository;
         this.checklistItemRepository = checklistItemRepository;
         this.storageService = storageService;
@@ -70,6 +72,7 @@ public class EcrRequestController {
         this.accountMailService = accountMailService;
         this.finishedProductRepository = finishedProductRepository;
         this.requestMapper = requestMapper;
+        this.phaseLaunchMailService = phaseLaunchMailService;
     }
 
     @GetMapping
@@ -124,6 +127,7 @@ public class EcrRequestController {
     }
 
     @PostMapping
+    @Transactional
     public ResponseEntity<EcrRequestDto> create(@Valid @RequestBody EcrRequestDto requestDto,
                                              @RequestAttribute("authenticatedUser") Object userAttribute) {
                                                  AppUser user = (AppUser) userAttribute;
@@ -151,6 +155,7 @@ public class EcrRequestController {
         List<com.gestionplanning.action.EcrAction> initialActions = request.getInitialActions();
         EcrRequest saved = requestRepository.save(request);
         templateService.createActionsFor(saved, initialActions);
+        phaseLaunchMailService.notifyPhaseLaunched(saved, null);
         auditLogService.recordBusinessEvent(
                 user,
                 "CREATION_MODIFICATION",
@@ -162,6 +167,7 @@ public class EcrRequestController {
     }
 
     @PutMapping("/{id}")
+    @Transactional
     @SuppressWarnings("java:S3776")
     public ResponseEntity<EcrRequestDto> update(@PathVariable Long id, @Valid @RequestBody EcrRequestDto updatedRequestDto,
                                              @RequestAttribute("authenticatedUser") Object userAttribute) {
@@ -188,6 +194,16 @@ public class EcrRequestController {
                     normalizeRequestFields(updatedRequest);
                     if (requestRepository.existsByModificationNumberIgnoreCaseAndIdNot(updatedRequest.getModificationNumber(), id)
                             || !finishedProductsSelectionValid(updatedRequest)) {
+                        return ResponseEntity.badRequest().<EcrRequestDto>build();
+                    }
+                    EcrStage nextStage = normalizedStage(updatedRequest.getCurrentStage(), updatedRequest.isNewVersion());
+                    if (nextStage == EcrStage.CLOSED && request.getCurrentStage() != EcrStage.CLOSED) {
+                        return ResponseEntity.badRequest().<EcrRequestDto>build();
+                    }
+                    if (nextStage != request.getCurrentStage() && !accessControlService.isAdmin(user)) {
+                        return ResponseEntity.status(403).<EcrRequestDto>build();
+                    }
+                    if (isApprovedStage(request, nextStage) && nextStage != request.getCurrentStage()) {
                         return ResponseEntity.badRequest().<EcrRequestDto>build();
                     }
                     request.setModificationNumber(updatedRequest.getModificationNumber());
@@ -224,19 +240,11 @@ public class EcrRequestController {
                     request.setProcessChange(updatedRequest.isProcessChange());
                     request.setSupplierChange(updatedRequest.isSupplierChange());
                     request.setNewVersion(updatedRequest.isNewVersion());
-                    EcrStage nextStage = normalizedStage(updatedRequest.getCurrentStage(), updatedRequest.isNewVersion());
-                    if (nextStage == EcrStage.CLOSED && request.getCurrentStage() != EcrStage.CLOSED) {
-                        return ResponseEntity.badRequest().<EcrRequestDto>build();
-                    }
-                    if (nextStage != request.getCurrentStage() && !accessControlService.isAdmin(user)) {
-                        return ResponseEntity.status(403).<EcrRequestDto>build();
-                    }
-                    if (isApprovedStage(request, nextStage) && nextStage != request.getCurrentStage()) {
-                        return ResponseEntity.badRequest().<EcrRequestDto>build();
-                    }
+                    EcrStage previousStage = request.getCurrentStage();
                     request.setCurrentStage(nextStage);
                     EcrRequest saved = requestRepository.save(request);
                     planningService.recalculateRequest(saved);
+                    phaseLaunchMailService.notifyPhaseLaunched(saved, previousStage);
                     auditLogService.recordBusinessEvent(
                             user,
                             "MODIFICATION_MODIFICATION",
@@ -341,6 +349,7 @@ public class EcrRequestController {
     }
 
     @PatchMapping("/{id}/stage")
+    @Transactional
     public ResponseEntity<EcrRequestDto> updateStage(@PathVariable Long id, @RequestParam EcrStage stage,
                                                   @RequestAttribute("authenticatedUser") Object userAttribute) {
                                                       AppUser user = (AppUser) userAttribute;
@@ -365,6 +374,7 @@ public class EcrRequestController {
                         request.setCancelledDate(null);
                         request.setCancelledFromStage(null);
                     }
+                    EcrStage previousStage = request.getCurrentStage();
                     request.setCurrentStage(stage);
                     request.setClosureRequested(false);
                     request.setClosureRequestedDate(null);
@@ -374,6 +384,8 @@ public class EcrRequestController {
                         request.setClosureDate(null);
                     }
                     EcrRequest saved = requestRepository.save(request);
+                    planningService.recalculateRequest(saved);
+                    phaseLaunchMailService.notifyPhaseLaunched(saved, previousStage);
                     if (reopeningApprovedStage) {
                         auditLogService.recordBusinessEvent(
                                 user,

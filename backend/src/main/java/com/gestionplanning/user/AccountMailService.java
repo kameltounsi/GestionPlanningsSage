@@ -110,6 +110,41 @@ public class AccountMailService {
         }
     }
 
+    public void sendPhaseLaunchedEmail(EcrRequest request, EcrStage stage, AppUser pilot, Collection<EcrAction> actions) {
+        if (request == null || request.isArchived() || pilot == null || isBlank(pilot.getEmail())
+                || actions == null || actions.isEmpty()) return;
+        if (!alertMailEnabled) {
+            throw new MailDeliveryException("L'envoi des alertes email est désactivé par APP_ALERT_MAIL_ENABLED.");
+        }
+        if (!isMailConfigured()) {
+            throw new MailDeliveryException("Configuration SMTP incomplète: SPRING_MAIL_USERNAME et SPRING_MAIL_PASSWORD sont obligatoires.");
+        }
+        String phase = stage.getLabel(request.isNewVersion());
+        String modification = modificationName(request);
+        String title = "Lancement de la phase " + phase + " - " + modification;
+        StringBuilder text = new StringBuilder("La phase " + phase + " de la modification " + modification
+                + " est lancée.\nVoici vos actions dans cette phase :\n");
+        StringBuilder rows = new StringBuilder();
+        java.time.format.DateTimeFormatter dates = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        for (EcrAction action : actions) {
+            String start = action.getStartDate() == null ? "Non planifiée" : action.getStartDate().format(dates);
+            String end = action.getEndDate() == null ? "Non planifiée" : action.getEndDate().format(dates);
+            text.append("- ").append(value(action.getTitle())).append(" | Début : ").append(start)
+                    .append(" | Fin : ").append(end).append("\n");
+            rows.append("<tr><td>").append(escape(value(action.getTitle()))).append("</td><td>")
+                    .append(escape(start)).append("</td><td>").append(escape(end)).append("</td></tr>");
+        }
+        text.append(TEXT_LINK_LINE).append(applicationUrl);
+        String html = "<!doctype html><html><body style=\"font-family:Arial,sans-serif;color:#1f2937\">"
+                + "<h1>Lancement de phase</h1><p>La phase <strong>" + escape(phase)
+                + "</strong> de la modification <strong>" + escape(modification) + "</strong> est lancée.</p>"
+                + "<p>Voici vos actions dans cette phase :</p><table border=\"1\" cellpadding=\"8\" cellspacing=\"0\">"
+                + "<thead><tr><th>Action</th><th>Date de début</th><th>Date de fin</th></tr></thead><tbody>"
+                + rows + "</tbody></table><p><a href=\"" + escapeAttribute(applicationUrl)
+                + "\">Ouvrir l'application</a></p></body></html>";
+        sendMessage(pilot.getEmail().trim(), title, text.toString(), html, "phase launch");
+    }
+
     public void sendPhaseReadyEmail(EcrRequest request, EcrStage stage, Collection<AppUser> recipients) {
         if (request == null || request.isArchived()) {
             return;

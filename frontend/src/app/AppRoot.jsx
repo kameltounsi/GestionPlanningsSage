@@ -2127,6 +2127,8 @@ function canDeleteActionInPhase(action) {
 }
 
 function canDeleteActionForUser(user, action, request, phaseValidations = [], projects = []) {
+  if (!action || !request) return false;
+  if (isAdminUser(user) || hasApplicationRole(user, "ENGINEERING_MANAGER", "Engineering Manager")) return true;
   if (isTerminalRequest(request)) return false;
   if (request?.currentStage === "CANCELLED" && action?.stage !== "CANCELLED") return false;
   if (!canDeleteActionInPhase(action)) return false;
@@ -4104,20 +4106,11 @@ function AppRoot() {
 
   function handleDeleteAction(action) {
     if (!selectedRequest || !action?.id) return;
-    if (isTerminalRequest(selectedRequest)) {
-      warningAlert("Modification terminée", "Cette modification est terminée ou clôturée. Les actions sont en lecture seule.");
+    if (!canDeleteActionForUser(currentUser, action, selectedRequest, phaseValidations, projects)) {
+      warningAlert("Suppression non autorisée", "Vous ne pouvez pas supprimer cette action.");
       return;
     }
-    if (selectedRequest.currentStage !== "CANCELLED"
-      && criticalityClass(action?.criticality) === "critical") {
-      warningAlert("Action critique protegee", "Une action critique ne peut pas etre supprimee pendant une modification active, y compris par un administrateur.");
-      return;
-    }
-    if (!canDeleteActionInPhase(action)) {
-      warningAlert("Action validée", "Impossible de supprimer une action déjà terminée ou validée. Reouvrez la phase avant de la modifier.");
-      return;
-    }
-    confirmDelete("Supprimer l'action ?", `L'action ${action.title || "sélectionnée"} sera supprimée. Le SOP et les dates des actions suivantes seront recalcules.`).then((result) => {
+    confirmDelete("Supprimer l'action ?", `L'action ${action.title || "sélectionnée"} et toutes ses sous-actions seront supprimées, à tous les niveaux. Le SOP et les dates des actions suivantes seront recalculés.`).then((result) => {
       if (!result.isConfirmed) return;
       setSaving(true);
       setError("");
@@ -4128,7 +4121,7 @@ function AppRoot() {
         })
         .catch((error) => {
           const message = error.message?.includes("403")
-            ? "Suppression impossible: seul l'admin ou le pilote de la modification peut supprimer une action. Les actions déjà terminées ou validées restent protégées."
+            ? "Suppression non autorisée. Admin et Engineering Manager peuvent supprimer toute action ; les autres utilisateurs restent soumis aux droits et à l’état de l’action."
             : "Suppression de l'action impossible.";
           setError(message);
           errorAlert(message);

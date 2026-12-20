@@ -2786,7 +2786,7 @@ function ActionList({ actions, canAdmin = false, currentUser, directMatchIds = n
           hierarchyRows.filter((row) => row.depth === 0 || !collapsedRootIds.has(row.rootId)).map(({ action, depth, orderPath, rootId }) => {
             const blockingAction = blockingActionFor(action, actions);
             const isBlocked = Boolean(action.dependsOnActionId && (!blockingAction || !isActionDone(blockingAction)));
-            const canDeleteAction = !readOnly && canDeleteActionForUser(currentUser, action, selectedRequest, phaseValidations, projects);
+            const canDeleteAction = canDeleteActionForUser(currentUser, action, selectedRequest, phaseValidations, projects);
             const canEditDuration = !readOnly && canEditActionDurationForUser(currentUser, action, selectedRequest, phaseValidations, projects);
             const canManageAction = !readOnly && canManageActionForUser(currentUser, action, phaseValidations, selectedRequest);
             const canAddAsset = !readOnly && !isActionPhaseApproved(action, phaseValidations) && isActionPilotForUser(currentUser, action, selectedRequest, projects);

@@ -13,6 +13,7 @@ import com.gestionplanning.storage.CloudinaryStorageService;
 import com.gestionplanning.storage.CloudinaryStorageService.DownloadedAsset;
 import com.gestionplanning.storage.StoredAsset;
 import com.gestionplanning.user.AppUser;
+import com.gestionplanning.user.UserRole;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -676,22 +677,28 @@ public class EcrActionController {
     public ResponseEntity<Void> delete(@PathVariable Long id, @RequestAttribute("authenticatedUserId") Long userId) {
         AppUser user = authenticatedUserService.require(userId);
         return actionRepository.findById(id).map(action -> {
+            List<EcrAction> actionsToDelete = collectActionSubtree(action);
             if (!canDeleteAction(user, action)) {
                 return ResponseEntity.status(403).<Void>build();
             }
             Long requestId = action.getRequestId();
-            deletionAlertService.actionDeleted(action, user);
-            templateService.suppressActionFor(action.getRequest(), action);
+            List<CloudAssetReference> cloudAssets = new ArrayList<>();
+            // Delete descendants first and suppress each template action to prevent recreation.
+            Collections.reverse(actionsToDelete);
+            for (EcrAction candidate : actionsToDelete) {
+                Long candidateId = candidate.getId();
+                deletionAlertService.actionDeleted(candidate, user);
+                templateService.suppressActionFor(candidate.getRequest(), candidate);
+                cloudAssets.addAll(cloudAssetsForAction(candidate));
+                deadlineAlertRepository.deleteByAction_Id(candidateId);
+                assetRepository.deleteByAction_Id(candidateId);
+                proofDocumentRepository.deleteByAction_Id(candidateId);
+                deleteLocalEvidenceIfPresent(candidateId);
+                actionRepository.deleteById(candidateId);
+            }
             if (action.getRequest() != null) {
                 requestRepository.save(action.getRequest());
             }
-            List<CloudAssetReference> cloudAssets = cloudAssetsForAction(action);
-            clearDependenciesOnDeletedAction(id);
-            deadlineAlertRepository.deleteByAction_Id(id);
-            assetRepository.deleteByAction_Id(id);
-            proofDocumentRepository.deleteByAction_Id(id);
-            deleteLocalEvidenceIfPresent(id);
-            actionRepository.deleteById(id);
             runAfterCommit(() -> {
                 propagationService.recalculateRequests(requestId == null ? Collections.emptySet() : Collections.singleton(requestId));
                 propagationService.deleteCloudAssets(cloudAssets);
@@ -732,6 +739,11 @@ public class EcrActionController {
     }
 
     private boolean canDeleteAction(AppUser user, EcrAction action) {
+        if (action == null || action.getRequest() == null) return false;
+        if (accessControlService.isAdmin(user)
+                || accessControlService.hasApplicationRole(user, UserRole.ENGINEERING_MANAGER)) {
+            return true;
+        }
         if (!canDeleteActionState(action)) {
             return false;
         }
@@ -776,16 +788,20 @@ public class EcrActionController {
                 && (action.getRequest().getCurrentStage() != EcrStage.CANCELLED || action.getStage() == EcrStage.CANCELLED);
     }
 
-    private void clearDependenciesOnDeletedAction(Long actionId) {
-        if (actionId == null) {
-            return;
+    private List<EcrAction> collectActionSubtree(EcrAction root) {
+        List<EcrAction> actions = new ArrayList<>();
+        Set<Long> visited = new HashSet<>();
+        actions.add(root);
+        visited.add(root.getId());
+        for (int index = 0; index < actions.size(); index++) {
+            EcrAction parent = actions.get(index);
+            for (EcrAction child : actionRepository.findByDependsOnActionId(parent.getId())) {
+                if (Objects.equals(root.getRequestId(), child.getRequestId()) && visited.add(child.getId())) {
+                    actions.add(child);
+                }
+            }
         }
-        List<EcrAction> dependentActions = actionRepository.findByDependsOnActionId(actionId);
-        if (dependentActions.isEmpty()) {
-            return;
-        }
-        dependentActions.forEach(action -> action.setDependsOnActionId(null));
-        actionRepository.saveAll(dependentActions);
+        return actions;
     }
 
     private boolean isTerminalRequest(com.gestionplanning.ecr.EcrRequest request) {

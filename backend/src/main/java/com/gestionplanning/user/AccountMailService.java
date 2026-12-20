@@ -131,17 +131,62 @@ public class AccountMailService {
             String end = action.getEndDate() == null ? "Non planifiée" : action.getEndDate().format(dates);
             text.append("- ").append(value(action.getTitle())).append(" | Début : ").append(start)
                     .append(" | Fin : ").append(end).append("\n");
-            rows.append("<tr><td>").append(escape(value(action.getTitle()))).append("</td><td>")
-                    .append(escape(start)).append("</td><td>").append(escape(end)).append("</td></tr>");
+            rows.append("<tr><td style=\"padding:18px 16px;border-bottom:1px solid #e8edf3;font-size:14px;line-height:22px;color:#172b4d;font-weight:600;overflow-wrap:anywhere;\">")
+                    .append(escape(value(action.getTitle())))
+                    .append("</td><td style=\"padding:18px 10px;border-bottom:1px solid #e8edf3;font-size:13px;line-height:22px;color:#475569;\">")
+                    .append(escape(start))
+                    .append("</td><td style=\"padding:18px 10px;border-bottom:1px solid #e8edf3;font-size:13px;line-height:22px;color:#172b4d;font-weight:600;\">")
+                    .append(escape(end)).append("</td></tr>");
         }
         text.append(TEXT_LINK_LINE).append(applicationUrl);
-        String html = "<!doctype html><html><body style=\"font-family:Arial,sans-serif;color:#1f2937\">"
-                + "<h1>Lancement de phase</h1><p>La phase <strong>" + escape(phase)
-                + "</strong> de la modification <strong>" + escape(modification) + "</strong> est lancée.</p>"
-                + "<p>Voici vos actions dans cette phase :</p><table border=\"1\" cellpadding=\"8\" cellspacing=\"0\">"
-                + "<thead><tr><th>Action</th><th>Date de début</th><th>Date de fin</th></tr></thead><tbody>"
-                + rows + "</tbody></table><p><a href=\"" + escapeAttribute(applicationUrl)
-                + "\">Ouvrir l'application</a></p></body></html>";
+        String greeting = isBlank(pilot.getFullName()) ? "Bonjour," : "Bonjour " + escape(pilot.getFullName().trim()) + ",";
+        String actionCount = actions.size() + (actions.size() == 1 ? " action à piloter" : " actions à piloter");
+        String html = "<!doctype html><html lang=\"fr\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head><body style=\"margin:0;padding:0;background-color:#eef2f7;font-family:Arial,Helvetica,sans-serif;color:#172b4d;\">"
+                + "<div style=\"display:none;font-size:1px;color:#eef2f7;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;\">Votre nouvelle phase est ouverte. Retrouvez vos actions et leurs échéances.</div>"
+                + "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" bgcolor=\"#eef2f7\"><tr><td align=\"center\" style=\"padding:32px 12px;\">"
+                + "<table role=\"presentation\" width=\"680\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:680px;border:1px solid #dce4ee;border-radius:16px;background-color:#ffffff;overflow:hidden;\">"
+                + "<tr><td bgcolor=\"#142b49\" style=\"padding:30px 28px;border-top:5px solid #38bdf8;\">"
+                + "<p style=\"margin:0 0 22px;color:#9cb7d5;font-size:11px;font-weight:700;letter-spacing:2px;\">GESTION PLANNING SAGE</p>"
+                + "<span style=\"display:inline-block;padding:6px 11px;background-color:#224764;border:1px solid #3b6581;border-radius:20px;color:#a5e6ff;font-size:11px;font-weight:700;letter-spacing:1px;\">NOUVELLE PHASE LANCÉE</span>"
+                + "<h1 style=\"margin:16px 0 8px;font-size:28px;line-height:36px;color:#ffffff;font-weight:700;\">"
+                + escape(phase)
+                + "</h1><p style=\"margin:0;color:#c5d5e8;font-size:14px;line-height:22px;\">Modification <strong style=\"color:#ffffff;\">"
+                + escape(modification)
+                + "</strong></p></td></tr>"
+                + "<tr><td style=\"padding:28px 28px 22px;\">"
+                + "<p style=\"margin:0 0 12px;font-size:16px;line-height:24px;font-weight:600;\">"
+                + greeting
+                + "</p>"
+                + "<p style=\"margin:0;color:#52647a;font-size:14px;line-height:24px;\">La phase <strong style=\"color:#172b4d;\">"
+                + escape(phase)
+                + "</strong> est désormais ouverte. Vous trouverez ci-dessous les actions qui vous sont attribuées et leurs dates prévues.</p>"
+                + "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin-top:22px;\"><tr><td bgcolor=\"#f0f7ff\" style=\"padding:14px 16px;border-left:3px solid #2584e9;color:#225b96;font-size:14px;line-height:22px;font-weight:700;\">"
+                + actionCount
+                + "<br><span style=\"font-size:12px;font-weight:400;color:#52647a;\">dans cette phase de la modification "
+                + escape(modification)
+                + "</span></td></tr></table>"
+                + "</td></tr><tr><td style=\"padding:0 28px;\">"
+                + "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border-collapse:collapse;table-layout:fixed;\"><thead><tr bgcolor=\"#f5f7fb\">"
+                + "<th scope=\"col\" align=\"left\" width=\"50%\" style=\"padding:12px 16px;border-bottom:2px solid #dce4ee;color:#64748b;font-size:11px;letter-spacing:1px;\">VOS ACTIONS</th>"
+                + "<th scope=\"col\" align=\"left\" width=\"25%\" style=\"padding:12px 10px;border-bottom:2px solid #dce4ee;color:#64748b;font-size:11px;\">DÉBUT PRÉVU</th>"
+                + "<th scope=\"col\" align=\"left\" width=\"25%\" style=\"padding:12px 10px;border-bottom:2px solid #dce4ee;color:#64748b;font-size:11px;\">FIN PRÉVUE</th>"
+                + "</tr></thead><tbody>"
+                + rows
+                + "</tbody></table></td></tr>"
+                + "<tr><td align=\"center\" style=\"padding:28px;\">"
+                + "<p style=\"margin:0 0 20px;color:#52647a;font-size:14px;line-height:22px;\">Consultez le planning et mettez à jour vos actions dans l’application.</p>"
+                + "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td align=\"center\" bgcolor=\"#1769d2\" style=\"border-radius:8px;mso-padding-alt:15px 26px;\">"
+                + "<a href=\""
+                + escapeAttribute(applicationUrl)
+                + "\" style=\"display:inline-block;border:1px solid #1769d2;border-radius:8px;padding:15px 26px;color:#ffffff;font-size:14px;line-height:20px;font-weight:700;text-decoration:none;\">Consulter mes actions &rarr;</a>"
+                + "</td></tr></table><p style=\"margin:18px 0 0;font-size:11px;line-height:18px;color:#7c8da3;\">Si le bouton ne s’ouvre pas, accédez à<br><a href=\""
+                + escapeAttribute(applicationUrl)
+                + "\" style=\"color:#52647a;text-decoration:underline;\">"
+                + escape(applicationUrl)
+                + "</a></p>"
+                + "</td></tr><tr><td bgcolor=\"#f8fafc\" style=\"padding:18px 28px;border-top:1px solid #e8edf3;\">"
+                + "<p style=\"margin:0;color:#7c8da3;font-size:11px;line-height:18px;\">Notification automatique · Gestion Planning Sage<br>Vous recevez ce message car vous pilotez des actions dans cette phase.</p>"
+                + "</td></tr></table></td></tr></table></body></html>";
         sendMessage(pilot.getEmail().trim(), title, text.toString(), html, "phase launch");
     }
 
